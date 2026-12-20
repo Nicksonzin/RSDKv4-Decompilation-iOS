@@ -331,6 +331,7 @@ enum RetroGameType {
 #elif RETRO_PLATFORM == RETRO_iOS
 #include <SDL2/SDL.h>
 #include <Vorbis/vorbisfile.h>
+#include "../dependencies/mac/cocoaHelpers.hpp"
 
 #elif RETRO_USING_SDL2
 #include <SDL2/SDL.h>
