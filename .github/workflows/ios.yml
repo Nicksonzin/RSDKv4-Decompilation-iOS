@@ -119,7 +119,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            HEADER_SEARCH_PATHS='$(inherited) $(SRCROOT)/dependencies/all/tinyxml2 $(SRCROOT)/dependencies/ios/include' \
+            HEADER_SEARCH_PATHS='$(inherited) $(SRCROOT)/dependencies/all/tinyxml2 $(SRCROOT)/dependencies/ios/include $(SRCROOT)/RSDKv4/NativeObjects' \
             CODE_SIGNING_ALLOWED=NO \
             build
 
