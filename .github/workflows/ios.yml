@@ -39,6 +39,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            HEADER_SEARCH_PATHS="$(inherited) $(SRCROOT)/dependencies/all/tinyxml2" \
             CODE_SIGNING_ALLOWED=NO \
             build
 
