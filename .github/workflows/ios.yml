@@ -1,27 +1,119 @@
+name: Build RSDKv4 iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          cmake --version
+
+      - name: Build iOS dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dependencies/ios
+
+          # SDL2: build the iOS framework expected by the Xcode project.
+          git clone --depth 1 --branch release-2.30.11 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
+          xcodebuild \
+            -project "$RUNNER_TEMP/SDL/Xcode/SDL/SDL.xcodeproj" \
+            -scheme Framework-iOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/SDL-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          SDL_FRAMEWORK="$(find "$RUNNER_TEMP/SDL-build/Build/Products" -type d -name SDL2.framework -print -quit)"
+          test -n "$SDL_FRAMEWORK"
+          cp -R "$SDL_FRAMEWORK" dependencies/ios/SDL2.framework
+
+          # SDL2's iOS entry point must be linked into the app, not the dynamic framework.
+          xcrun --sdk iphoneos clang \
+            -target arm64-apple-ios13.0 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -I "$RUNNER_TEMP/SDL/include" \
+            -c "$RUNNER_TEMP/SDL/src/main/uikit/SDL_uikit_main.c" \
+            -o "$RUNNER_TEMP/SDLMain.o"
+          /usr/bin/libtool -static \
+            -o dependencies/ios/libSDLMain.a \
+            "$RUNNER_TEMP/SDLMain.o"
+
+          # libogg: build the Ogg.framework referenced by the iOS project.
+          git clone --depth 1 https://github.com/xiph/ogg.git "$RUNNER_TEMP/ogg"
+          cmake -S "$RUNNER_TEMP/ogg" -B "$RUNNER_TEMP/ogg-build" -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DBUILD_FRAMEWORK=ON \
+            -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_TESTING=OFF \
+            -DINSTALL_DOCS=OFF \
+            -DINSTALL_PKG_CONFIG_MODULE=OFF \
+            -DINSTALL_CMAKE_PACKAGE_MODULE=OFF \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          cmake --build "$RUNNER_TEMP/ogg-build" --config Release --target ogg
+          OGG_FRAMEWORK="$(find "$RUNNER_TEMP/ogg-build" -type d -name Ogg.framework -print -quit)"
+          test -n "$OGG_FRAMEWORK"
+          cp -R "$OGG_FRAMEWORK" dependencies/ios/Ogg.framework
+
+          # Vorbis combines vorbis, vorbisfile and vorbisenc into Vorbis.framework.
+          mkdir -p "$RUNNER_TEMP/ogg-include/ogg"
+          cp "$RUNNER_TEMP/ogg/include/ogg/ogg.h" "$RUNNER_TEMP/ogg-include/ogg/"
+          cp "$RUNNER_TEMP/ogg/include/ogg/os_types.h" "$RUNNER_TEMP/ogg-include/ogg/"
+          cp "$RUNNER_TEMP/ogg-build/include/ogg/config_types.h" "$RUNNER_TEMP/ogg-include/ogg/"
+          mkdir -p dependencies/ios/include
+          cp -R "$RUNNER_TEMP/ogg-include/ogg" dependencies/ios/include/
+          git clone --depth 1 https://github.com/xiph/vorbis.git "$RUNNER_TEMP/vorbis"
+          cmake -S "$RUNNER_TEMP/vorbis" -B "$RUNNER_TEMP/vorbis-build" -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_C_FLAGS="-I$RUNNER_TEMP/vorbis/lib" \
+            -DBUILD_FRAMEWORK=ON \
+            -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_TESTING=OFF \
+            -DOGG_INCLUDE_DIR="$RUNNER_TEMP/ogg-include" \
+            -DOGG_LIBRARY="$GITHUB_WORKSPACE/dependencies/ios/Ogg.framework/Ogg" \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          cmake --build "$RUNNER_TEMP/vorbis-build" --config Release --target vorbis
+          VORBIS_FRAMEWORK="$(find "$RUNNER_TEMP/vorbis-build" -type d -name Vorbis.framework -print -quit)"
+          test -n "$VORBIS_FRAMEWORK"
+          cp -R "$VORBIS_FRAMEWORK" dependencies/ios/Vorbis.framework
+
+          echo "Built iOS dependencies:"
+          ls -ld dependencies/ios/SDL2.framework dependencies/ios/Ogg.framework dependencies/ios/Vorbis.framework dependencies/ios/libSDLMain.a
+
+      - name: Create empty Data.rsdk
+        run: |
+          mkdir -p dependencies/ios
+          touch dependencies/ios/Data.rsdk
+          ls -l dependencies/ios/Data.rsdk
+
+      - name: List project schemes
+        run: |
+          xcodebuild -list \
+            -project "RSDKv4 ios.xcodeproj"
+
       - name: Build iOS
         shell: bash
         run: |
           set -o pipefail
           xcodebuild \
-            -project "RSDKv4 ios.xcodeproj" \
-            -scheme RSDKv4 \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            HEADER_SEARCH_PATHS='$(inherited) $(SRCROOT)/dependencies/all/tinyxml2 $(SRCROOT)/dependencies/ios/include $(SRCROOT)/RSDKv4/NativeObjects' \
-            CODE_SIGNING_ALLOWED=NO \
-            build 2>&1 | tee build.log
-
-      - name: Mostrar erros
-        if: failure()
-        shell: bash
-        run: |
-          echo "=== ERROS ==="
-          grep -nE "error:|fatal error:|ld: |Undefined symbols|clang: error" build.log | head -60
-
-      - name: Salvar log completo
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
+            -project "RSDKv4 ios.xcodeproj"
