@@ -77,6 +77,8 @@ jobs:
           cp "$RUNNER_TEMP/ogg/include/ogg/ogg.h" "$RUNNER_TEMP/ogg-include/ogg/"
           cp "$RUNNER_TEMP/ogg/include/ogg/os_types.h" "$RUNNER_TEMP/ogg-include/ogg/"
           cp "$RUNNER_TEMP/ogg-build/include/ogg/config_types.h" "$RUNNER_TEMP/ogg-include/ogg/"
+          mkdir -p dependencies/ios/include
+          cp -R "$RUNNER_TEMP/ogg-include/ogg" dependencies/ios/include/
           git clone --depth 1 https://github.com/xiph/vorbis.git "$RUNNER_TEMP/vorbis"
           cmake -S "$RUNNER_TEMP/vorbis" -B "$RUNNER_TEMP/vorbis-build" -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS \
@@ -116,7 +118,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            HEADER_SEARCH_PATHS='$(inherited) $(SRCROOT)/dependencies/all/tinyxml2' \
+            HEADER_SEARCH_PATHS='$(inherited) $(SRCROOT)/dependencies/all/tinyxml2 $(SRCROOT)/dependencies/ios/include' \
             CODE_SIGNING_ALLOWED=NO \
             build
 
