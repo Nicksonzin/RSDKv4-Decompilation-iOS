@@ -1,4 +1,3 @@
-
 name: Build RSDKv4 iOS
 
 on:
@@ -21,10 +20,11 @@ jobs:
         run: |
           xcodebuild -version
 
-      - name: Create empty data.rsdk
+      - name: Create empty Data.rsdk
         run: |
-          touch data.rsdk
-          ls -l data.rsdk
+          mkdir -p dependencies/ios
+          touch dependencies/ios/Data.rsdk
+          ls -l dependencies/ios/Data.rsdk
 
       - name: List project schemes
         run: |
